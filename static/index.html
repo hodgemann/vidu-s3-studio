@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vidu S3 Studio</title>
+<link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon" sizes="16x16 32x32 48x48">
+<script src="/themes.js"></script>
+<link rel="stylesheet" href="/themes.css">
+<style>
+/* Mondocraft's main-page rules (UI_STYLE_BIBLE.md), with the few additions this page needs at the end. */
+:root{--bg:#091216;--sidebar:#0d1d23;--panel:#102127;--panel2:#182d34;--line:#2b4852;--text:#e7f1f3;--dim:#9aafb5;--accent:#2ea9bf;--accent2:#135f70;--bad:#ff7676;--ok:#43bbca}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif;color-scheme:dark}
+#app{display:grid;grid-template-columns:400px 1fr;height:100%}
+/* Offline: dim everything except controls that work without the program (.offline-ok). Each dimmed subtree is the largest
+   one with no .offline-ok inside; the containers around .offline-ok controls darken only their own background and border. */
+#app *{transition:filter .25s}
+body.offline :is(#app,#app :has(.offline-ok))>:not(.offline-ok):not(:has(.offline-ok)){filter:brightness(.4) grayscale(.7)}
+body.offline :is(#app,#app :has(.offline-ok)):not(.acts){background-image:linear-gradient(#0009,#0009)}
+body.offline #modal .box{filter:brightness(.4) grayscale(.7)}
+body.offline .tile:has(.offline-ok){border-color:color-mix(in srgb,var(--line) 40%,#000)}
+#left{background:var(--sidebar);border-right:1px solid var(--line);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+#right{overflow-y:auto;padding:0 16px 16px}
+label.h,#reftoggle,#chgtoggle,#voicetoggle,#agenttoggle,#advanced>summary{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:5px}
+select,input[type=text],input[type=search],input[type=number],textarea{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit}
+input[type=checkbox]{accent-color:var(--accent)}
+textarea{resize:vertical;min-height:110px}
+select:focus,input:focus,textarea:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent2);border-color:var(--accent);font-weight:600;padding:11px}
+button.primary:hover{background:var(--accent);color:#08252c}
+button:disabled{opacity:.5;cursor:default}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.top{display:flex;gap:8px;align-items:center}.top select{flex:1}
+.gear{padding:7px 10px}
+#slots{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.fold{cursor:pointer;user-select:none}.fold:hover{color:var(--text)}
+#refbox.closed .fold,#chgbox.closed .fold,#voicebox.closed .fold,#agentbox.closed .fold{padding:8px;border:1.5px dashed var(--line);border-radius:6px}
+#refbox.closed.untagged .fold{border-color:rgba(255,118,118,.55);box-shadow:0 0 6px rgba(255,118,118,.35)}
+#reftoggle,#chgtoggle,#voicetoggle,#agenttoggle{display:flex;align-items:center;gap:4px}
+#refclear{order:1;margin-inline-start:auto;padding:3px 6px;line-height:0;background:none;border-color:transparent;color:var(--dim)}#refclear:hover:not(:disabled){color:#ff7676;border-color:var(--line)}#refclear:disabled{opacity:.35;pointer-events:none}
+.caret{display:inline-block;width:10px;transition:transform .15s}
+:is(#refbox,#chgbox,#voicebox,#agentbox).closed .caret{transform:rotate(-90deg)}:is(#refbox,#chgbox,#voicebox,#agentbox).closed .refbody{display:none}:is(#refbox,#chgbox,#voicebox,#agentbox).closed .h{margin-bottom:0}
+.slot{position:relative;min-width:0}
+.slot .drop{height:84px;border:1.5px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:12px;cursor:pointer;position:relative;overflow:hidden;text-align:center;padding:4px}
+.slot .drop.over{border-color:var(--accent);color:var(--text)}
+.slot .drop.has{height:auto;min-height:40px;border-style:solid;cursor:pointer}
+.slot.prime .drop:not(.over){border-color:#2ea9bf66;box-shadow:0 0 6px #2ea9bf40}
+.slot .drop img{display:block;width:100%;height:auto;max-height:240px;object-fit:contain}
+.slot .x{position:absolute;top:3px;right:3px;z-index:1;background:#000a;border-radius:50%;width:20px;height:20px;padding:0;line-height:18px;font-size:12px}
+.slot small{display:block;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chk{display:flex;gap:8px;align-items:center}.chk input{width:auto}
+small.dim,.dim{color:var(--dim);font-size:12px}
+#warn{display:none;background:#3a2020;border:1px solid #6b2f2f;border-radius:6px;padding:8px;font-size:13px}
+#version{margin-top:auto;color:var(--accent);opacity:.55;font-size:11px;user-select:text}
+#prompt-tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+#promptwrap{position:relative;background:var(--panel2);border-radius:6px}
+#promptwrap textarea{position:relative;display:block;background:transparent}
+#promptcountrow{display:flex;align-items:center;margin-top:4px}#promptcount{margin-inline-start:auto}
+#promptclear{margin-inline-start:-6px;padding:3px 6px;line-height:0;background:none;border-color:transparent;color:var(--dim)}#promptclear:hover:not(:disabled){color:#ff7676;border-color:var(--line)}#promptclear:disabled{opacity:.35;pointer-events:none}
+.mini{font-size:12px;padding:2px 8px;white-space:nowrap}
+.linkish{background:none;border:0;padding:0;color:var(--dim);font-size:12px;cursor:pointer;text-decoration:underline dotted}
+.linkish:hover{color:inherit}
+.batch{margin-bottom:22px}
+.bh{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.bh b{font-weight:600}.prompt-wrap{position:relative;flex:1;min-width:0}.bh .p{display:block;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.bh .p:hover{color:var(--text)}
+.prompt-popover{display:none;position:absolute;top:100%;right:0;z-index:8;width:min(600px,calc(100vw - 440px));max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:12px;box-shadow:0 8px 28px #000c;line-height:1.5}
+.prompt-wrap:hover .prompt-popover,.prompt-wrap:focus-within .prompt-popover,.model-wrap:hover .prompt-popover,.model-wrap:focus-within .prompt-popover{display:block}
+.model-wrap{position:relative}.model-wrap .prompt-popover{font-weight:400;text-align:left;width:max-content}
+.grid{display:flex;flex-wrap:wrap;gap:10px;--h:220px;--hmax:min(62vh,560px)}
+.tile{aspect-ratio:var(--a,1);flex:var(--a,1) 1 calc(var(--a,1)*var(--h));min-width:0;max-width:calc(var(--a,1)*var(--hmax));background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;font-size:12px;color:var(--dim)}
+.tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.tile.vid .acts{top:6px;bottom:auto}
+.tile.bad{border-color:#6b2f2f;color:var(--bad);flex-direction:column;gap:6px;overflow:auto}
+.tile.bad .acts{justify-content:flex-end}
+.acts{position:absolute;left:6px;right:6px;bottom:6px;display:flex;justify-content:space-between;gap:6px;z-index:2;pointer-events:none}
+.act{font-size:11px;padding:2px 7px;background:#000b;border-color:#fff3;pointer-events:auto}
+.eta{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
+.spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 6px}
+@keyframes s{to{transform:rotate(360deg)}}
+.empty{color:var(--dim);text-align:center;margin-top:20vh}
+#result-actions{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:10px;height:48px;padding:6px 0;background:var(--bg)}#result-actions [hidden]{display:none}
+#activegens{margin-right:auto;display:flex;align-items:center;gap:6px}#activegens::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--generation-idle,#6b2f2f)}#activegens.running::before{background:var(--accent);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+#modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:10}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(960px,96vw);display:flex;flex-direction:column;gap:12px;max-height:90vh;overflow:auto}
+.optionslayout{display:grid;grid-template-columns:minmax(280px,1fr) minmax(300px,1fr);gap:20px;align-items:start}
+.settings-panel,.left-panel{display:flex;flex-direction:column;gap:12px}
+.msg{font-size:12px;min-height:16px}
+hr{border:0;border-top:1px solid var(--line);width:100%}
+@media(max-width:800px){#app{grid-template-columns:1fr;height:auto}#left{border-right:0}.bh{flex-wrap:wrap}.prompt-wrap{flex-basis:100%;order:1}.prompt-popover{width:min(600px,calc(100vw - 32px))}.optionslayout{grid-template-columns:1fr}}
+/* Vidu S3 Studio additions, built from the rules above. */
+.slot audio{display:block;width:100%;height:32px;margin-top:4px}
+.slot .silentbtn{display:block;width:100%;margin-top:4px;padding:3px 8px;font-size:12px}.slot .silentbtn[hidden]{display:none}
+.slot .drop .aname{display:block;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.chgrow{display:grid;grid-template-columns:72px 1fr 1fr 1fr auto;gap:6px;align-items:start;margin-bottom:8px}
+.chgrow input{padding:5px 7px;font-size:12px}
+.chgrow .drop{height:56px}
+.chgrow .rm{padding:3px 7px;font-size:12px}.chgrow .rm:hover{border-color:var(--bad);color:var(--bad)}
+#advanced>summary{cursor:pointer;margin-bottom:0}#advanced[open]>summary{margin-bottom:8px}
+#advanced .chk{margin-top:10px}
+#loaded-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}#loaded-row[hidden]{display:none}
+#hint:empty{display:none}
+.tile .stage{color:var(--text)}
+.tile .bar{width:70%;height:4px;margin:8px auto 0;background:var(--panel2);border-radius:2px;overflow:hidden}
+.tile .bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.tile .stop{margin-top:10px;font-size:12px;padding:2px 10px}
+.tag{font-size:11px;padding:2px 7px;border-radius:6px;background:#000b;border:1px solid #fff3;color:#fff;pointer-events:auto}
+/* Voice takes panel: a fold box like the others; when Mondovoca is offline its controls dim and the note shows. */
+#voicebox .refbody{display:flex;flex-direction:column;gap:8px}
+#voicebox textarea{min-height:56px}
+#voicestate{margin-inline-start:auto;text-transform:none;letter-spacing:normal;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#voiceoffnote{display:none;font-size:12px;color:var(--dim);border:1px dashed var(--line);border-radius:6px;padding:7px 9px}
+#voiceoffnote button{margin-top:6px}
+#voicebox.mondovoca-off #voiceoffnote{display:block}
+#voicebox.mondovoca-off .voice-controls{filter:brightness(.4) grayscale(.7);pointer-events:none}
+.vrow{display:flex;gap:8px;align-items:center}.vrow[hidden]{display:none}
+.vrow .msg{flex:1}
+#voice-describe-row{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:6px 0 8px}
+#voice-describe-msg{flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#voice-takes .take{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line);padding:5px 0;font-size:12px;min-width:0}
+#voice-takes .take audio{height:28px;flex:1;min-width:0}
+#voice-takes .take .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+/* Prompt writer panel: a fold box like the voice panel; dimmed with a note while the writer is offline. */
+#agentbox .refbody{display:flex;flex-direction:column;gap:8px}
+#agentbox textarea{min-height:56px}
+#agentstate{margin-inline-start:auto;text-transform:none;letter-spacing:normal;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agentoffnote{display:none;font-size:12px;color:var(--dim);border:1px dashed var(--line);border-radius:6px;padding:7px 9px}
+#agentoffnote button{margin-top:6px}
+#agentbox.agent-off #agentoffnote{display:block}
+#agentbox.agent-off .agent-controls{filter:brightness(.4) grayscale(.7);pointer-events:none}
+#agent-result .seg{display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0;font-size:12px;min-width:0}
+#agent-result .seg b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#agent-result .seg span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+#agent-result .raw{border-top:1px solid var(--line);padding:5px 0;font-size:12px;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto}
+#agent-result .row{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="left">
+  <div><label class="h" for="model">Model</label>
+    <div class="top"><select id="model" aria-label="Model"></select><button class="gear" id="gear" type="button" aria-label="Options" data-tooltip="Options">⚙</button></div></div>
+  <div id="warn" role="alert"></div>
+  <div id="promptbox"><label class="h" for="prompt">Caption</label>
+    <div id="prompt-tools"><button id="example" type="button" data-tooltip="Fill in Vidu S3's own example: its portrait, its audio and its caption timeline">Load the example</button><button id="agent-write" type="button" data-tooltip="Open the prompt writer and describe what the character should do; the agent writes the Vidu S3 caption timeline. Starts the writer when it is stopped.">Write the caption</button></div>
+    <div id="promptwrap"><textarea id="prompt" dir="auto" class="offline-ok" placeholder="Describe the speaker, the scene and the motion…" data-tooltip="Plain text captions the whole clip. A JSON caption timeline changes the caption over time, for example
+[{&quot;time_range&quot;: [0, 3], &quot;prompt&quot;: &quot;…&quot;}, {&quot;time_range&quot;: [3, 6], &quot;prompt&quot;: &quot;…&quot;}]
+as in Vidu S3's example. Times are body seconds."></textarea></div>
+    <div id="promptcountrow"><button id="promptclear" class="offline-ok" type="button" data-tooltip="Empty the caption box" aria-label="Empty the caption box" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v5M9.4 6.5v5"/></svg></button><small id="promptcount" class="dim"></small></div></div>
+  <div id="refbox"><div class="h fold" id="reftoggle" tabindex="0" role="button" aria-expanded="true" data-tooltip="Show / hide the portrait and the driving audio. Tip: Ctrl+V pastes a copied image into the portrait."><span class="caret">▾</span> Portrait and audio<button id="refclear" type="button" data-tooltip="Remove the portrait and the audio" aria-label="Remove the portrait and the audio" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v5M9.4 6.5v5"/></svg></button></div><div class="refbody">
+    <div id="slots">
+      <div class="slot prime" id="imageslot"><div class="drop" tabindex="0" role="button" aria-label="Choose the portrait image" data-tooltip="The first frame and identity of the avatar. Its shape sets the video's aspect ratio.">Portrait image<br>drop or click</div><small class="dim"></small></div>
+      <div class="slot prime" id="audioslot"><div class="drop" tabindex="0" role="button" aria-label="Choose the driving audio" data-tooltip="The speech the avatar performs. Audio files, or the sound of a video file. Duration rounds up to it in half seconds; the video runs on in silence after it ends.">Driving audio<br>drop or click</div><small class="dim"></small><button id="silent" type="button" class="silentbtn" data-tooltip="No driving audio: the video is a silent take as long as Duration, like a silent image-to-video model. The avatar keeps its lips closed and the caption alone drives the motion; tell the prompt writer what the character should do.">Silent (no audio)</button></div>
+    </div></div></div>
+  <div id="chgbox" class="closed"><div class="h fold" id="chgtoggle" tabindex="0" role="button" aria-expanded="false" data-tooltip="Optional: from a chosen body time on, the avatar follows up to three new reference images."><span class="caret">▾</span> Reference changes <span id="chgcount" class="dim"></span></div><div class="refbody">
+    <div id="chgrows"></div>
+    <button id="chgadd" type="button" class="mini" data-tooltip="Add a change of reference images at a body time">Add a change</button></div></div>
+  <div id="agentbox" class="closed"><div class="h fold" id="agenttoggle" tabindex="0" role="button" aria-expanded="false" data-tooltip="Describe what the character should do in one sentence; a local vision LLM sees the portrait, the reference images and the sentence, and writes the Vidu S3 caption timeline. The writer and the avatar models are never in memory together."><span class="caret">▾</span> Prompt writer <small id="agentstate" class="dim" aria-live="polite"></small></div><div class="refbody">
+    <div id="agentoffnote" role="status"><span id="agentofftext">The prompt writer is offline.</span><br><button id="agentstart" type="button" class="mini" data-tooltip="Start the writer's llama-server, unloading the avatar models first when they are loaded. Safe to click while it already runs; the studio only starts it when nothing answers on the port, and never stops a server it did not start.">Start the writer</button></div>
+    <div class="agent-controls">
+      <div><label class="h" for="agent-instruct">What the character should do</label>
+        <textarea id="agent-instruct" placeholder="she waves, then at 5 seconds the jacket photo replaces her cardigan…" data-tooltip="One plain-English sentence about what the character should do. A second sentence refines the last plan instead of starting over. Tip: rewording a section costs a caption re-encode on the next Generate."></textarea></div>
+      <div class="vrow">
+        <button id="agent-go" type="button" class="primary" data-tooltip="Write the caption with the local writer. It cannot run beside a queued generation; the avatar models unload first when they are loaded.">Write the caption</button>
+        <button id="agent-free" type="button" class="mini" hidden data-tooltip="Free the writer from the GPU. The next write loads it again; Generate reloads the avatar models.">Free the model</button>
+        <span id="agent-progress" class="msg dim" aria-live="polite"></span>
+      </div>
+      <div id="agent-result"></div>
+    </div></div></div>
+  <div id="voicebox" class="closed"><div class="h fold" id="voicetoggle" tabindex="0" role="button" aria-expanded="false" data-tooltip="Make a voice take with Mondovoca (a local TTS studio) and put it in the driving audio slot. The avatar flow below works with or without it."><span class="caret">▾</span> Voice takes <small id="voicestate" class="dim" aria-live="polite"></small></div><div class="refbody">
+    <div id="voiceoffnote" role="status"><span id="voiceofftext">Mondovoca is offline.</span><br><button id="voicestart" type="button" class="mini" data-tooltip="Start the Mondovoca service. Safe to click while it already runs; the studio only starts it when it is stopped.">Start Mondovoca</button></div>
+    <div class="voice-controls">
+      <div><label class="h" for="voice-script">Script</label>
+        <textarea id="voice-script" placeholder="What the voice should say…" data-tooltip="One short line works best: takes last a few seconds and the duration rounds up to the audio."></textarea></div>
+      <div class="row">
+        <div><label class="h" for="voice-engine">Engine</label><select id="voice-engine" data-tooltip="The voice engines found on this machine. Tiny Voca runs on the CPU; Qwen3-TTS and Robin need the GPU."></select></div>
+        <div id="voice-modebox" hidden><label class="h" for="voice-mode">Mode</label><select id="voice-mode" data-tooltip="Design: describe the voice in words. Custom: a preset speaker plus optional delivery notes."></select></div>
+      </div>
+      <div class="row">
+        <div id="voice-voicebox" hidden><label class="h" for="voice-voice">Voice</label><select id="voice-voice" data-tooltip="The speaker or preset voice for this engine."></select></div>
+        <div><label class="h" for="voice-seed">Seed</label><input type="number" id="voice-seed" placeholder="0" data-tooltip="The take's seed. The same seed and script repeat the same take. Empty: 0."></div>
+        <div id="voice-cfgbox" hidden><label class="h" for="voice-cfg">Voice guidance (cfg)</label><input type="number" id="voice-cfg" min="1" max="10" step="0.1" placeholder="1" data-tooltip="Robin's classifier-free guidance, 1 to 10. Higher follows the voice description more closely. Empty: Mondovoca's default, 1."></div>
+      </div>
+      <div id="voice-instructbox"><label class="h" for="voice-instruct">Voice description</label>
+        <textarea id="voice-instruct" placeholder="Young woman, bright playful timbre, American accent…" data-tooltip="Describe the voice: age, timbre, accent, delivery. Design mode needs it; custom mode and Robin use it as delivery notes."></textarea>
+        <div id="voice-describe-row"><span id="voice-describe-msg" class="dim" aria-live="polite"></span><button id="voice-describe" type="button" class="mini" data-tooltip="The prompt writer looks at the portrait and writes a voice for this subject, in the form the chosen engine wants: a full description for Qwen3-TTS Design, delivery notes and the closest preset speaker for Custom, a short trait phrase for Robin. The script shapes the delivery. Press it again for another take. Starts the writer when it is stopped (the avatar models unload first); a Qwen3-TTS or Robin take frees the writer again.">Describe from portrait</button></div></div>
+      <div class="vrow">
+        <button id="voice-go" type="button" class="primary" data-tooltip="Make the take with the chosen engine. When it finishes, press Use on it to put it in the driving audio slot.">Generate voice</button>
+        <span id="voice-progress" class="msg dim" aria-live="polite"></span>
+      </div>
+      <div id="voice-takes"></div>
+    </div></div></div>
+  <div class="row"><div><label class="h" for="res">Resolution</label><input type="number" id="res" list="res-presets" min="16" step="16" value="768" data-tooltip="The video's pixel area: 768 means 768 × 768 pixels, shaped like the portrait. Type any size or pick one from the list; the sides round to multiples of 16, as upstream does. The arrows step by 16. Upstream ships 512; larger sizes use more GPU memory, and the refined video doubles each side."><datalist id="res-presets"><option value="384"></option><option value="512"></option><option value="768"></option><option value="1024"></option></datalist></div>
+    <div><label class="h" for="dur">Duration (seconds)</label><input type="number" id="dur" step="0.5" min="1" value="4" data-tooltip="Body seconds, in half-second steps. New audio sets it to the audio's length rounded up, so the whole line is heard; the rest is silence. The video has one extra head frame."></div></div>
+  <div><label class="h" for="output">Output</label><select id="output">
+      <option value="both" data-tooltip="Writes the backbone's video and the Avatar Refiner's 2× video from the same generation">Mini and refined 2×</option>
+      <option value="refined" data-tooltip="Runs the Avatar Refiner and writes only its 2× video">Refined 2× only</option>
+      <option value="mini" data-tooltip="Writes the backbone's video through LightVAE, without the Refiner">Mini only</option></select></div>
+  <div class="row"><div id="seedbox"><label class="h" for="seed">Seed</label><input type="number" id="seed" placeholder="random" data-tooltip="Empty: a random seed for each generation. With a number, each further generation adds one."></div>
+    <div><label class="h" for="count">Generations</label><select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div></div>
+  <details id="advanced"><summary>Advanced</summary>
+    <div class="row"><div><label class="h" for="kv">Attention window (frames)</label><input type="number" id="kv" min="7" step="3" data-tooltip="Latent frames the backbone attends to: 4 head frames plus whole 3-frame chunks (7, 10, 13, 16, 19 …). Upstream uses 19. A smaller window needs less memory and time, and sees less of the past motion."></div>
+      <div><label class="h" for="steps">Timesteps</label><input type="text" id="steps" placeholder="0,0.75,0.953125,1" data-tooltip="The backbone's Euler schedule, rising from 0 to 1. Empty: upstream's 0,0.75,0.953125,1. For FP8, a new schedule converts the weights once and saves another 16 GB cache file."></div></div>
+    <label class="chk" id="graphbox" data-tooltip="Capture the backbone's denoising loop as a CUDA graph once the cache is full. FP8 only."><input type="checkbox" id="graph"> CUDA graph</label>
+  </details>
+  <small class="dim" id="hint" aria-live="polite"></small>
+  <button class="primary" id="go" type="button">Generate</button>
+  <div id="loaded-row" hidden><small id="loaded" class="dim" aria-live="polite"></small><button id="unload" class="mini" type="button" data-tooltip="Free the models from the GPU and RAM. The next generation loads them again.">Unload</button></div>
+  <small id="version" class="offline-ok"></small>
+</aside>
+<main id="right"><div id="result-actions"><small id="activegens" class="dim" aria-live="polite"></small><button id="clearfailed" type="button" data-tooltip="Remove failed and stopped generations from the results">Clear failed</button></div><div id="out"><div class="empty">Your avatar videos will appear here.</div></div></main>
+</div>
+
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="optitle"><div class="box">
+  <b id="optitle">Options</b>
+  <div class="optionslayout">
+    <div class="left-panel">
+      <div><label class="h" for="theme">Colour theme</label><select id="theme"><option value="teal">Dark teal</option><option value="purple">Dark purple</option><option value="sage">Charcoal and sage</option><option value="midnight">Midnight blue and slate</option><option value="amber">Warm graphite and amber</option><option value="olive">Ink and muted olive</option><option value="aubergine">Deep aubergine and pewter</option><option value="monochrome">Monochrome</option><option value="espresso">Espresso and soft copper</option><option value="storm">Storm grey and ice blue</option><option value="abyss">Abyss and seafoam</option><option value="galactic">Galactic</option><option value="garnet">Garnet and ivory</option><option value="claret">Claret and pearl</option><option value="scarlet">Scarlet and graphite</option><option value="crimson">Crimson and steel</option><option value="cardinal">Cardinal red</option><option value="oxblood">Oxblood red</option><option value="crtgreen">Green phosphor CRT</option><option value="crtamber">Amber phosphor CRT</option></select>
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="randomtheme"> Random theme at startup</label></div>
+      <hr>
+      <div><label class="h" data-tooltip="The backbone versions found on disk" tabindex="0">Model versions</label><div id="variantlist" class="dim"></div></div>
+      <div><label class="h" tabindex="0" data-tooltip="What the studio holds in memory now. Models stay loaded between generations until you unload them or stop the studio.">Loaded models</label><div id="loadedlist" class="dim"></div>
+        <button id="unload2" type="button" style="margin-top:6px">Unload models</button><div class="msg dim" id="unloadmsg"></div></div>
+    </div>
+    <div class="settings-panel">
+      <div><label class="h" for="outdir">Output folder</label><input type="text" id="outdir" data-tooltip="Each generation writes into its own new folder here, named by time, version and seed. Nothing is overwritten."></div>
+      <div><label class="h" for="cachedir">Quantization cache folder</label><input type="text" id="cachedir" data-tooltip="Where FP8 weights converted from the INT8 export are kept, so later loads skip the conversion."></div>
+      <div><label class="h" for="bf16dir">BF16 backbone folder</label><input type="text" id="bf16dir" data-tooltip="Empty: found under the workspace (models/ or bf16-models/)."></div>
+      <div><label class="h" for="vocadir">Mondovoca checkout</label><input type="text" id="vocadir" data-tooltip="Checkout used by Start Mondovoca. An already-running backend only needs the port."></div>
+      <div><label class="h" for="voiceport">Mondovoca port</label><input type="number" id="voiceport" data-tooltip="The port the voice panel proxies for Mondovoca. Default 8093. The voice takes live in the Voice takes panel."></div>
+      <div><label class="h" for="agentport">Prompt writer port</label><input type="number" id="agentport" data-tooltip="Loopback port for a compatible prompt writer. Studio only stops a writer it started."></div>
+      <div><label class="h" for="agentidle">Writer idle timeout (seconds)</label><input type="number" id="agentidle" min="0" data-tooltip="The writer is freed this many seconds after its last job, so the refine loop stays warm. 0 frees it right away."></div>
+      <div><label class="h" for="agentlaunch">Writer launch</label><textarea id="agentlaunch" rows="3" data-tooltip="A JSON array containing the executable and its arguments. Leave blank to use a compatible writer already running on this port."></textarea></div>
+      <div style="display:flex;gap:8px;align-items:center"><button id="savesettings" type="button">Save</button><span class="msg dim" id="settingsmsg"></span></div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end"><button id="closeopts" type="button">Close</button></div>
+</div></div>
+<input type="file" id="filepick" hidden>
+
+<script src="/tooltips.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const lsGet=(k,d)=>{try{return localStorage.getItem('vidu-studio-'+k)??d}catch{return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem('vidu-studio-'+k,v)}catch{}};
+// Every media element opens at 40%: volume resets to 1 when a new resource loads, so this is set on
+// loadedmetadata, which fires before playback starts. Covers the tiles and both audio players.
+document.addEventListener('loadedmetadata',e=>{if(e.target.tagName==='VIDEO'||e.target.tagName==='AUDIO')e.target.volume=0.4},true);
+
+let cfg=null,instance=null,initialized=false,initBusy=false,pollBusy=false,pollTimer=null;
+let jobs=[],active=[],historyRev=-1,loaded=[];
+let lastVoiceHealth=0,lastAgentHealth=0;
+const form={image:null,audio:null,changes:[]};
+// The audio slot's silent choice: no upload; the server makes silence as long as Duration.
+const SILENCE={id:'silence',name:'Silence',kind:'silence'};
+const isSilent=()=>form.audio?.kind==='silence';   // uploads: {id,name,kind,info}
+
+// ---- the link: any answer means the studio is running; a failed fetch means it is not ----
+const setLink=up=>document.body.classList.toggle('offline',!up);
+async function api(path,body){
+  let r;
+  try{r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+  catch(e){setLink(false);throw new Error('The Vidu S3 Studio program is not running.')}
+  setLink(true);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.status);
+  return j;
+}
+async function upload(file){
+  let r;
+  try{r=await fetch('/api/upload',{method:'POST',headers:{'X-File-Name':encodeURIComponent(file.name||'pasted.png')},body:file})}
+  catch{setLink(false);throw new Error('The Vidu S3 Studio program is not running.')}
+  setLink(true);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.status);
+  return j;
+}
+const warn=msg=>{const w=$('warn');w.textContent=msg||'';w.style.display=msg?'block':'none'};
+
+// ---- startup and the poll ----
+async function init(){
+  if(initBusy)return;initBusy=true;
+  try{
+    cfg=await api('/api/config');
+    instance=cfg.instance;
+    $('version').textContent='Vidu S3 Studio '+cfg.version;
+    fillModels();fillOptions();
+    historyRev=-1;
+    initialized=true;
+    restoreForm();
+  }catch(e){}finally{initBusy=false}
+}
+async function poll(){
+  clearTimeout(pollTimer);
+  if(pollBusy)return;pollBusy=true;
+  try{
+    const s=await api('/api/state?since='+historyRev);
+    if(instance!==null&&s.instance!==instance){initialized=false;jobs=[];historyRev=-1}
+    await window.MondocraftTheme?.serverStartup(s.instance);
+    if(!initialized){await init();if(!initialized)return}
+    if(s.jobs){jobs=s.jobs;historyRev=s.history_rev}
+    active=s.active;loaded=s.loaded;
+    mergeActive();render();showLoaded();
+    if(Date.now()-lastVoiceHealth>15000){lastVoiceHealth=Date.now();voiceRefresh()}
+    if(Date.now()-lastAgentHealth>15000){lastAgentHealth=Date.now();agentRefresh()}
+  }catch{}finally{
+    pollBusy=false;
+    pollTimer=setTimeout(poll,document.body.classList.contains('offline')?2000:active.length?1200:4000);
+  }
+}
+window.addEventListener('focus',()=>poll());
+window.addEventListener('pageshow',e=>{if(e.persisted)poll()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+
+function mergeActive(){
+  const byId=new Map(active.map(j=>[j.id,j]));
+  jobs=jobs.map(j=>byId.get(j.id)||j);
+  for(const j of active)if(!jobs.some(x=>x.id===j.id))jobs.push(j);
+}
+
+// ---- the model picker and per-version settings ----
+function fillModels(){
+  const sel=$('model'),keep=sel.value||lsGet('variant','');
+  sel.replaceChildren(...cfg.variants.map(v=>{const o=new Option(v.label,v.id);o.dataset.tooltip=v.tooltip;return o}));
+  if(!cfg.variants.length)warn('No Avatar Mini model is available. See Options for setup details.');
+  sel.value=cfg.variants.some(v=>v.id===keep)?keep:(cfg.variants[0]?.id||'');
+  const labels=cfg.variants.map(v=>v.label);
+  $('variantlist').replaceChildren(...[...labels, ...(cfg.model_notes||[])].map(text=>{
+    const row=document.createElement('div');row.textContent=text;return row;
+  }));
+  const refined=$('output');
+  for(const o of refined.options)if(o.value!=='mini')o.disabled=!cfg.refiner;
+  if(!cfg.refiner)refined.value='mini';
+  applyVariant();
+}
+const variant=()=>cfg?.variants.find(v=>v.id===$('model').value);
+function applyVariant(){
+  const v=variant();if(!v)return;
+  $('kv').value=lsGet('kv-'+v.id,String(v.kv_default));
+  $('graphbox').hidden=v.id==='bf16';
+  updateHint();
+}
+$('model').onchange=()=>{lsSet('variant',$('model').value);applyVariant()};
+$('kv').onchange=()=>{const v=variant();if(v)lsSet('kv-'+v.id,$('kv').value)};
+
+// ---- remembered form (this browser) ----
+const saved=['res','dur','output','count','steps','prompt'];
+function saveForm(){
+  for(const id of saved)lsSet('f-'+id,$(id).value);
+  lsSet('f-graph',$('graph').checked?'1':'');
+  lsSet('f-uploads',JSON.stringify({image:form.image,audio:form.audio,changes:form.changes}));
+}
+function restoreForm(){
+  for(const id of saved){const v=lsGet('f-'+id,null);if(v!==null&&$(id).value!==v&&!(id==='output'&&!cfg.refiner))$(id).value=v}
+  $('graph').checked=lsGet('f-graph','')==='1';
+  for(const id of ['voice-script','voice-instruct','voice-seed','voice-cfg','agent-instruct']){const v=lsGet('f-'+id,null);if(v!==null)$(id).value=v}
+  try{const u=JSON.parse(lsGet('f-uploads','{}'));form.image=u.image||null;form.audio=u.audio||null;form.changes=u.changes||[]}catch{}
+  try{agentTurns=JSON.parse(lsGet('f-agent-turns','[]'));if(!Array.isArray(agentTurns))agentTurns=[]}catch{agentTurns=[]}
+  promptChanged();renderSlots();renderChanges();
+}
+for(const id of ['voice-script','voice-instruct','voice-seed','voice-cfg','agent-instruct'])$(id).addEventListener('input',()=>lsSet('f-'+id,$(id).value));
+for(const id of [...saved,'graph'])$(id).addEventListener('change',()=>{saveForm();updateHint()});
+$('prompt').addEventListener('input',()=>{promptChanged();saveForm()});
+$('dur').addEventListener('input',updateHint);
+$('res').addEventListener('input',updateHint);
+
+function promptChanged(){
+  const t=$('prompt').value;$('promptclear').disabled=!t;
+  let n='';
+  if(t.trim().startsWith('[')){try{const a=JSON.parse(t);n=`Timeline · ${a.length} caption${a.length===1?'':'s'}`}catch{n='Timeline JSON with an error'}}
+  else if(t.trim())n=`${t.trim().split(/\s+/).length} words`;
+  $('promptcount').textContent=n;
+}
+$('promptclear').onclick=()=>{$('prompt').value='';promptChanged();saveForm();$('prompt').focus()};
+
+// ---- output size, as upstream's resolve_resolution computes it ----
+function sizeFor(res,info){
+  if(!info)return null;
+  const ratio=info.width/info.height,h=Math.sqrt(res*res/ratio),w=h*ratio;
+  return [Math.max(16,Math.round(h/16)*16),Math.max(16,Math.round(w/16)*16)];
+}
+function updateHint(){
+  const parts=[];
+  const hw=sizeFor(+$('res').value,form.image?.info);
+  if(hw){parts.push(`Video ${hw[1]}×${hw[0]}`);if($('output').value!=='mini'&&cfg?.refiner)parts.push(`refined ${hw[1]*2}×${hw[0]*2}`)}
+  const d=+$('dur').value;
+  if(d)parts.push(`${Math.round(d*24)+1} frames at 24 fps`);
+  const a=form.audio?.info?.seconds;
+  if(a&&d>a)parts.push(`the last ${(d-a).toFixed(2)} s is silence`);
+  else if(a&&d&&d<a)parts.push(`the audio runs ${(a-d).toFixed(2)} s past the duration and is cut`);
+  if(isSilent())parts.push('silent: the caption alone drives the motion');
+  $('hint').textContent=parts.join(' · ');
+}
+
+// ---- portrait and audio slots ----
+let pickTarget=null;
+function pick(target,accept){pickTarget=target;const f=$('filepick');f.accept=accept;f.value='';f.click()}
+$('filepick').onchange=async e=>{const file=e.target.files[0];if(file&&pickTarget)await setMedia(pickTarget,file)};
+async function setMedia(target,file){
+  warn('');
+  try{
+    const u=await upload(file);
+    if(target==='image'&&u.kind!=='image')throw new Error(`${file.name} is not an image`);
+    if(target==='audio'&&u.kind!=='audio')throw new Error(`${file.name} has no audio this studio can read`);
+    if(typeof target==='object'){if(u.kind!=='image')throw new Error(`${file.name} is not an image`);target.row.images[target.i]=u;renderChanges()}
+    else{form[target]=u;if(target==='audio')fitDuration();renderSlots()}
+    saveForm();updateHint();
+  }catch(err){warn(err.message)}
+}
+// The duration that holds the whole audio: rounded UP to the next half second (at least 1). The
+// pipeline fills the gap between the audio's end and the duration with silence.
+function audioFit(){
+  const s=form.audio?.info?.seconds;if(!s)return null;
+  return Math.max(1,Math.ceil(s*2-1e-6)/2);
+}
+// New audio in the slot (upload, example, voice take): Duration follows it, both up and down, so a
+// value left from an earlier take never cuts the new line. A value typed afterwards is kept.
+function fitDuration(){const f=audioFit();if(f)$('dur').value=f}
+function renderSlots(){
+  const im=form.image,au=form.audio;
+  slotView($('imageslot'),im,im?`<img src="/uploads/${esc(im.id)}" alt="">`:'Portrait image<br>drop or click',im?`${im.name} · ${im.info.width}×${im.info.height}`:'');
+  const silent=isSilent();
+  slotView($('audioslot'),au,silent?'<span class="aname">Silence</span>':au?`<span class="aname">♪ ${esc(au.name)}</span>`:'Driving audio<br>drop or click',
+    silent?'Silent take · as long as Duration':au?`${au.info.seconds.toFixed(2)} s · ${au.info.rate/1000} kHz`:'');
+  $('silent').hidden=silent;
+  const old=$('audioslot').querySelector('audio');old?.remove();
+  if(au&&!silent){const a=document.createElement('audio');a.controls=true;a.preload='none';a.src='/uploads/'+au.id;$('audioslot').querySelector('.drop').after(a)}
+  $('refclear').disabled=!im&&!au;
+  $('refbox').classList.toggle('untagged',$('refbox').classList.contains('closed')&&(!im||!au));
+}
+function slotView(slot,u,html,note){
+  const d=slot.querySelector('.drop');d.innerHTML=html;d.classList.toggle('has',!!u);
+  slot.querySelector('small').textContent=note;
+  slot.querySelector('.x')?.remove();
+  if(u){const x=document.createElement('button');x.className='x';x.type='button';x.textContent='×';x.setAttribute('aria-label','Remove');x.dataset.tooltip='Remove';
+    x.onclick=e=>{e.stopPropagation();form[slot.id==='imageslot'?'image':'audio']=null;renderSlots();saveForm();updateHint()};slot.prepend(x)}
+}
+function dropTarget(el,target,accept){
+  el.addEventListener('click',()=>pick(target,accept));
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(target,accept)}});
+  el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('over')});
+  el.addEventListener('dragleave',()=>el.classList.remove('over'));
+  el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('over');const f=e.dataTransfer.files[0];if(f)setMedia(target,f)});
+}
+dropTarget($('imageslot').querySelector('.drop'),'image','image/*');
+dropTarget($('audioslot').querySelector('.drop'),'audio','audio/*,video/*');
+// Silent: Duration stays as it is; type the length you want.
+$('silent').onclick=()=>{warn('');form.audio=SILENCE;renderSlots();saveForm();updateHint()};
+document.addEventListener('paste',e=>{
+  if(e.target.closest?.('textarea,input'))return;
+  const f=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();setMedia('image',f)}
+});
+function fold(box,toggle){
+  const flip=()=>{box.classList.toggle('closed');toggle.setAttribute('aria-expanded',String(!box.classList.contains('closed')));renderSlots()};
+  toggle.addEventListener('click',e=>{if(!e.target.closest('button'))flip()});
+  toggle.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target===toggle){e.preventDefault();flip()}});
+}
+fold($('refbox'),$('reftoggle'));fold($('chgbox'),$('chgtoggle'));fold($('voicebox'),$('voicetoggle'));fold($('agentbox'),$('agenttoggle'));
+$('voicetoggle').addEventListener('click',()=>{if(!$('voicebox').classList.contains('closed'))voiceFirstOpen()});
+$('voicetoggle').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&!$('voicebox').classList.contains('closed'))voiceFirstOpen()});
+$('refclear').onclick=e=>{e.stopPropagation();form.image=form.audio=null;renderSlots();saveForm();updateHint()};
+
+// ---- reference changes ----
+function renderChanges(){
+  const box=$('chgrows');box.replaceChildren();
+  form.changes.forEach((row,r)=>{
+    const div=document.createElement('div');div.className='chgrow';
+    const start=document.createElement('input');start.type='number';start.min='0';start.step='0.5';start.value=row.start;
+    start.setAttribute('aria-label','Body time in seconds');start.dataset.tooltip='Body time in seconds when these images take over';
+    start.onchange=()=>{row.start=+start.value;saveForm()};
+    div.append(start);
+    for(let i=0;i<3;i++){
+      const slot=document.createElement('div');slot.className='slot';
+      const d=document.createElement('div');d.className='drop'+(row.images[i]?' has':'');d.tabIndex=0;d.setAttribute('role','button');
+      d.setAttribute('aria-label',`Reference image ${i+1}`);
+      d.innerHTML=row.images[i]?`<img src="/uploads/${esc(row.images[i].id)}" alt="">`:`Image ${i+1}`;
+      dropTarget(d,{row,i},'image/*');slot.append(d);
+      if(row.images[i]){const x=document.createElement('button');x.className='x';x.type='button';x.textContent='×';x.setAttribute('aria-label','Remove');
+        x.onclick=e=>{e.stopPropagation();row.images[i]=null;renderChanges();saveForm()};slot.prepend(x)}
+      div.append(slot);
+    }
+    const rm=document.createElement('button');rm.type='button';rm.className='rm';rm.textContent='Remove';
+    rm.onclick=()=>{form.changes.splice(r,1);renderChanges();saveForm()};div.append(rm);
+    box.append(div);
+  });
+  $('chgcount').textContent=form.changes.length?`(${form.changes.length})`:'';
+}
+$('chgadd').onclick=()=>{
+  const last=form.changes.at(-1);
+  form.changes.push({start:last?last.start+1:1,images:[null,null,null]});renderChanges();saveForm();
+};
+
+// ---- the example ----
+$('example').onclick=async()=>{
+  warn('');
+  try{const ex=await api('/api/example');form.image=ex.image;form.audio=ex.audio;$('prompt').value=ex.caption;
+    fitDuration();promptChanged();renderSlots();saveForm();updateHint()}catch(e){warn(e.message)}
+};
+
+// ---- generate ----
+$('go').onclick=async()=>{
+  warn('');
+  const v=variant();
+  if(!v)return warn('No model version is available.');
+  if(!form.image)return warn('Add a portrait image.');
+  if(!form.audio)return warn('Add the driving audio, or choose Silent.');
+  if(!$('prompt').value.trim())return warn('Write a caption.');
+  const body={variant:v.id,image:form.image.id,audio:form.audio.id,image_name:form.image.name,audio_name:form.audio.name,
+    caption:$('prompt').value,duration:+$('dur').value,resolution:+$('res').value,output:$('output').value,
+    seed:$('seed').value,count:+$('count').value,kv_cache_max_frames:+$('kv').value||null,timesteps:$('steps').value.trim()||null,
+    cuda_graph:v.id!=='bf16'&&$('graph').checked,
+    references:form.changes.map(r=>({start:r.start,images:r.images.filter(Boolean).map(u=>u.id)})).filter(r=>r.images.length)};
+  $('go').disabled=true;
+  try{await api('/api/generate',body);historyRev=-1;await poll()}catch(e){warn(e.message)}finally{$('go').disabled=false}
+};
+
+// ---- results ----
+const outputLabel={full:'Refined 2×',no_refiner:'Mini'};
+function fmtTime(ms){const s=Math.round(ms/1000);return s<60?`${s} s`:`${Math.floor(s/60)} min ${String(s%60).padStart(2,'0')} s`}
+// Clear failed names how many failed and stopped generations it would remove; with none it is disabled.
+function countFailed(){
+  const failed=jobs.filter(j=>j.status==='failed'||j.status==='cancelled').length;
+  $('clearfailed').textContent=failed?`Clear failed (${failed})`:'Clear failed';
+  $('clearfailed').disabled=!failed;
+}
+function render(){
+  const out=$('out');
+  const running=jobs.filter(j=>j.status==='queued'||j.status==='running').length;
+  $('activegens').textContent=running?`${running} generating`:'';
+  $('activegens').classList.toggle('running',!!running);
+  countFailed();
+  if(!jobs.length){if(!out.querySelector('.empty'))out.innerHTML='<div class="empty">Your avatar videos will appear here.</div>';return}
+  const batches=new Map();
+  for(const j of [...jobs].reverse()){if(!batches.has(j.batch))batches.set(j.batch,[]);batches.get(j.batch).push(j)}
+  const seen=new Set();
+  let prev=null;
+  for(const [id,list] of batches){
+    seen.add('b'+id);
+    let el=document.getElementById('b'+id);
+    if(!el){el=document.createElement('div');el.className='batch';el.id='b'+id;
+      const s=list[0].settings;
+      el.innerHTML=`<div class="bh"><span class="model-wrap" tabindex="0"><b>${esc(s.variant_label)}</b><span class="prompt-popover">${esc(settingsText(s))}</span></span><span class="prompt-wrap" tabindex="0"><span class="p">${esc(captionLine(s.caption))}</span><span class="prompt-popover">${esc(s.caption)}</span></span><small class="dim">${esc(new Date(list[0].created*1000).toLocaleString())}</small></div><div class="grid"></div>`}
+    if(prev?prev.nextSibling!==el:out.firstChild!==el)prev?prev.after(el):out.prepend(el);
+    prev=el;
+    renderTiles(el.querySelector('.grid'),[...list].reverse());
+  }
+  for(const el of [...out.children])if(!seen.has(el.id))el.remove();
+}
+function captionLine(c){
+  const t=c.trim();
+  if(t.startsWith('[')){try{const a=JSON.parse(t);return `Caption timeline · ${a.length} captions`}catch{}}
+  return t.split('\n')[0];
+}
+function settingsText(s){
+  const lines=[`Version: ${s.variant_label}`,`Portrait: ${s.image_name}`,`Audio: ${s.audio_name}`,`Resolution: ${s.resolution}`,
+    `Duration: ${s.duration} s`,`Output: ${$('output').querySelector(`option[value="${s.output}"]`)?.text||s.output}`,`Seed: ${s.seed}`,
+    `Attention window: ${s.kv_cache_max_frames} frames`,`Timesteps: ${(s.timesteps||[0,0.75,0.953125,1]).join(', ')}`];
+  if(s.cuda_graph)lines.push('CUDA graph: on');
+  if(s.references?.length)lines.push(`Reference changes: ${s.references.map(r=>`${r.start} s (${r.images.length})`).join(', ')}`);
+  return lines.join('\n');
+}
+function tileKey(j,name){return `${j.id}:${name}:${j.status}`}
+function renderTiles(grid,list){
+  const want=[];
+  for(const j of list){
+    if(j.status==='done'){for(const name of ['full','no_refiner'])if(j.outputs?.[name])want.push([j,name])}
+    else want.push([j,null]);
+  }
+  const keys=want.map(([j,n])=>tileKey(j,n));
+  for(const t of [...grid.children])if(!keys.includes(t.dataset.key))t.remove();
+  want.forEach(([j,name],i)=>{
+    const key=keys[i];
+    let t=[...grid.children].find(c=>c.dataset.key===key);
+    if(!t){t=makeTile(j,name);t.dataset.key=key}
+    if(grid.children[i]!==t)grid.insertBefore(t,grid.children[i]||null);
+    if(!name&&(j.status==='queued'||j.status==='running'))updateProgress(t,j);
+  });
+}
+function aspectOf(j,name){
+  const o=name&&j.outputs[name];
+  if(o)return o.width/o.height;
+  const hw=j.settings.low_hw;return hw?hw[1]/hw[0]:9/16;
+}
+function makeTile(j,name){
+  const t=document.createElement('div');t.className='tile';t.style.setProperty('--a',aspectOf(j,name));
+  if(name){
+    const o=j.outputs[name];t.classList.add('vid');
+    const file=`avatar_mini_${name}.mp4`;
+    const highKey=name+'_high', high=j.outputs[highKey];
+    const highFile=`avatar_mini_${highKey}.mp4`;
+    const highLink=high?`<a class="act offline-ok" role="button" style="text-decoration:none;color:inherit;border:1px solid #fff3;border-radius:6px" href="/media/${esc(j.id)}/${highKey}?download=${esc(highFile)}" download="${esc(highFile)}" data-tooltip="${esc(`Lossless RGB and PCM audio, no bitrate cap. ${high.path}`)}">High bitrate</a>`:'';
+    t.innerHTML=`<video controls preload="metadata" src="/media/${esc(j.id)}/${name}"></video><div class="acts"><span class="tag" data-tooltip="${esc(`${o.width}×${o.height}, ${o.seconds.toFixed(2)} s, seed ${j.settings.seed}${j.wall_ms?`, made in ${fmtTime(j.wall_ms)}`:''}`)}">${outputLabel[name]} · ${o.width}×${o.height}</span><span style="display:flex;gap:6px"><button class="act reuse offline-ok" type="button" data-tooltip="Put this generation's settings back in the panel">Reuse</button><a class="act offline-ok" role="button" style="text-decoration:none;color:inherit;border:1px solid #fff3;border-radius:6px" href="/media/${esc(j.id)}/${name}?download=${esc(file)}" download="${esc(file)}" data-tooltip="${esc(o.path)}">⤓ Download</a>${highLink}</span></div>`;
+  }else if(j.status==='failed'||j.status==='cancelled'){
+    t.classList.add('bad');
+    t.innerHTML=`<div>${j.status==='cancelled'?(j.error?'Force-stopped':'Stopped'):esc(j.error||'Failed')}</div><div class="acts"><button class="act reuse offline-ok" type="button">Reuse</button><button class="act rm" type="button">Remove</button></div>`;
+    t.querySelector('.rm').onclick=()=>api('/api/remove',{ids:[j.id]}).then(()=>{historyRev=-1;poll()}).catch(e=>warn(e.message));
+  }else{
+    t.innerHTML=`<div><div class="spin"></div><div class="stage"></div><span class="eta dim"></span><div class="bar"><i style="width:0"></i></div><button class="stop" type="button">Stop</button></div>`;
+    // Stop asks the run to end at the next transformer block. If a block never returns (a wedged GPU),
+    // the button turns into Force stop, which restarts the studio and so unloads its models.
+    t.querySelector('.stop').onclick=e=>{
+      if(e.currentTarget.dataset.force!=='1'){api('/api/cancel',{ids:[j.id]}).then(poll).catch(e=>warn(e.message));return}
+      if(!confirm('Force stop restarts Vidu S3 Studio. The loaded models are freed and load again on the next generation. Queued generations resume after the restart. Force stop now?'))return;
+      api('/api/force-stop',{ids:[j.id]}).then(poll).catch(e=>warn(e.message));
+    };
+  }
+  t.querySelector('.reuse')?.addEventListener('click',()=>reuse(j));
+  return t;
+}
+function updateProgress(t,j){
+  const stage=j.status==='queued'?'Waiting in the queue':j.stage;
+  const n=j.total?` ${Math.min(j.done+1,j.total)} / ${j.total}`:'';
+  t.querySelector('.stage').textContent=stage+(j.total&&j.done<j.total?n:'');
+  t.querySelector('.eta').textContent=j.started?fmtTime(Date.now()-j.started*1000):'';
+  t.querySelector('.bar i').style.width=j.total?`${100*j.done/j.total}%`:'0';
+  const stop=t.querySelector('.stop'),force=j.stage==='Stopping';
+  if(stop&&(stop.dataset.force==='1')!==force){
+    stop.dataset.force=force?'1':'';stop.textContent=force?'Force stop':'Stop';
+    if(force)stop.dataset.tooltip='Stop is waiting for the current model step to return. Force stop restarts the studio instead, which frees its models.';
+    else delete stop.dataset.tooltip;
+  }
+}
+async function reuse(j){
+  const s=j.settings;
+  if(cfg.variants.some(v=>v.id===s.variant)){$('model').value=s.variant;lsSet('variant',s.variant)}
+  $('prompt').value=s.caption;$('res').value=s.resolution;$('dur').value=s.duration;
+  if(!$('output').querySelector(`option[value="${s.output}"]`).disabled)$('output').value=s.output;
+  $('seed').value=s.seed;$('kv').value=s.kv_cache_max_frames;$('steps').value=(s.timesteps||[]).join(',');$('graph').checked=!!s.cuda_graph;
+  try{
+    const info=id=>api('/api/upload-info?id='+encodeURIComponent(id));
+    form.image=await info(s.image);form.audio=s.audio===SILENCE.id?SILENCE:await info(s.audio);
+    form.changes=await Promise.all((s.reference_ids||[]).map(async r=>({start:r.start,images:[...await Promise.all(r.images.map(info)),null,null,null].slice(0,3)})));
+  }catch(e){warn('The inputs of that generation are no longer in the studio.')}
+  $('graphbox').hidden=s.variant==='bf16';
+  promptChanged();renderSlots();renderChanges();saveForm();updateHint();
+}
+$('clearfailed').onclick=()=>api('/api/remove',{failed:true}).then(()=>{historyRev=-1;poll()}).catch(e=>warn(e.message));
+
+// ---- loaded models ----
+function showLoaded(){
+  $('loaded-row').hidden=!loaded.length;
+  $('loaded').textContent=loaded.length?'Loaded: '+loaded.join(', '):'';
+  $('loadedlist').textContent=loaded.length?loaded.join('\n'):'Nothing is loaded.';
+  $('loadedlist').style.whiteSpace='pre-line';
+}
+async function unload(msg){
+  try{const r=await api('/api/unload',{});loaded=r.loaded;showLoaded();if(msg)$(msg).textContent='Unloaded.'}
+  catch(e){msg?$(msg).textContent=e.message:warn(e.message)}
+}
+$('unload').onclick=()=>unload();$('unload2').onclick=()=>unload('unloadmsg');
+
+// ---- options ----
+function fillOptions(){
+  const s=cfg.settings;
+  $('outdir').value=s.output_dir||'';$('outdir').placeholder=s.output_dir_effective;
+  $('cachedir').value=s.quant_cache_dir||'';$('cachedir').placeholder=s.quant_cache_effective;
+  $('bf16dir').value=s.bf16_dir||'';$('bf16dir').placeholder='found under the workspace';
+  $('vocadir').value=s.mondovoca_dir||'';$('vocadir').placeholder=s.mondovoca_dir_effective||'Optional';
+  $('voiceport').value=s.voice_port??8093;
+  $('agentport').value=s.agent_port??8081;
+  $('agentidle').value=s.agent_idle_s??120;
+  $('agentlaunch').value=Array.isArray(s.agent_launch)?JSON.stringify(s.agent_launch):(s.agent_launch||'');
+}
+const modal=$('modal');
+$('gear').onclick=()=>{modal.style.display='flex';$('settingsmsg').textContent='';$('unloadmsg').textContent='';showLoaded();$('theme').focus()};
+const closeOpts=()=>{modal.style.display='none';$('gear').focus()};
+$('closeopts').onclick=closeOpts;
+let downInside=false;
+modal.addEventListener('pointerdown',e=>{downInside=!!e.target.closest('.box')});
+modal.addEventListener('click',e=>{if(!downInside&&!e.target.closest('.box'))closeOpts()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.style.display==='flex')closeOpts()});
+$('savesettings').onclick=async()=>{
+  try{cfg=await api('/api/settings',{output_dir:$('outdir').value,quant_cache_dir:$('cachedir').value,bf16_dir:$('bf16dir').value,
+    mondovoca_dir:$('vocadir').value,voice_port:$('voiceport').value,agent_port:$('agentport').value,agent_idle_s:$('agentidle').value,agent_launch:$('agentlaunch').value});
+    fillModels();fillOptions();$('settingsmsg').textContent='Saved.'}catch(e){$('settingsmsg').textContent=e.message}
+};
+
+// ---- voice takes: Mondovoca through the studio proxy ----
+// Mondovoca rejects foreign Origin headers, so the page never talks to 8093 directly; every call
+// goes through /api/voice/* in server.py. The panel is additive: the avatar flow works without it.
+let voiceCfg=null,voiceOnline=false,voiceAutostartTried=false,voicePollTimer=null;
+const vEngine=id=>(voiceCfg?.models||[]).find(m=>m.id===id);
+const vState=t=>{$('voicestate').textContent=t||''};
+const vProgress=t=>{$('voice-progress').textContent=t||''};
+
+async function voiceRefresh(){
+  let online=false;
+  try{online=!!(await api('/api/voice/health')).online}catch{online=false}
+  setVoiceOnline(online);
+}
+function setVoiceOnline(online){
+  const was=voiceOnline;voiceOnline=online;
+  $('voicebox').classList.toggle('mondovoca-off',!online);
+  // pointer-events alone leaves the fields in the tab order; inert also removes keyboard access. The
+  // Start button lives outside .voice-controls, so it stays reachable while offline.
+  const controls=$('voicebox').querySelector('.voice-controls');
+  if(controls)controls.inert=!online;
+  if(!online){vState('offline');$('voiceofftext').textContent='Mondovoca is offline. Set its checkout in Options or run a compatible instance on the selected port.'}
+  else if(!was){vState('');voiceLoadConfig();voiceLoadTakes()}
+}
+async function voiceFirstOpen(){
+  await voiceRefresh();
+  if(!voiceOnline&&cfg?.voice?.autostart&&!voiceAutostartTried){voiceAutostartTried=true;await voiceStart()}
+  else await voiceLoadTakes();
+}
+async function voiceStart(){
+  vState('starting…');vProgress('Starting Mondovoca…');
+  try{
+    const r=await api('/api/voice/start',{});
+    vProgress('');
+    if(r.online){setVoiceOnline(true);await voiceRefresh()}
+    else $('voiceofftext').textContent=r.error||'Mondovoca did not start. Check the service log in its checkout.';
+  }catch(e){vProgress('');$('voiceofftext').textContent=e.message}
+}
+$('voicestart').onclick=()=>voiceStart();
+
+async function voiceLoadConfig(){
+  try{voiceCfg=await api('/api/voice/config')}catch{voiceCfg=null;return}
+  fillVoiceEngines();
+}
+function engineTip(m){
+  if(m.id==='tiny-voca')return 'Tiny Voca · CPU. The quick GPU-free option; F2 is female, M2 male.';
+  if(m.id==='qwen3-tts')return 'Qwen3-TTS 1.7B · CUDA. Design describes the voice in words. It shares the GPU with the avatar models, so a take unloads them first.';
+  return 'Robin · CUDA, 48 kHz. Heavier takes.';
+}
+function fillVoiceEngines(){
+  const sel=$('voice-engine'),models=voiceCfg?.models||[];
+  sel.replaceChildren(...models.map(m=>{
+    const o=new Option(m.name||m.id,m.id);
+    o.disabled=!m.ready;
+    o.dataset.tooltip=m.ready?engineTip(m):`Not ready. Missing: ${(m.missing||[]).join(', ')||'see the model setup in Mondovoca'}`;
+    return o;
+  }));
+  const ready=models.filter(m=>m.ready).map(m=>m.id),keep=lsGet('voice-engine','');
+  sel.value=ready.includes(keep)?keep:(ready.includes('qwen3-tts')?'qwen3-tts':(ready[0]||''));
+  if(!models.length)vState('no engines');
+  applyVoiceEngine();
+}
+function applyVoiceEngine(){
+  const id=$('voice-engine').value,m=vEngine(id);
+  const isQwen=id==='qwen3-tts',isTiny=id==='tiny-voca',isRobin=id==='robin';
+  const modeBox=$('voice-modebox'),modeSel=$('voice-mode');
+  const voiceBox=$('voice-voicebox'),voiceSel=$('voice-voice');
+  $('voice-instructbox').hidden=!(isQwen||isRobin);
+  $('voice-cfgbox').hidden=!isRobin;
+  if(isQwen){
+    modeBox.hidden=false;
+    const modes=m?.modes||{};
+    modeSel.replaceChildren(...[['design','Design — a voice in words'],['custom','Custom — preset speaker']]
+      .filter(([k])=>modes[k]!==false).map(([k,t])=>new Option(t,k)));
+    const keep=lsGet('voice-mode','');
+    modeSel.value=[...modeSel.options].some(o=>o.value===keep)?keep:(modeSel.options[0]?.value||'');
+  }else modeBox.hidden=true;
+  const mode=modeSel.value;
+  if(isTiny){
+    voiceBox.hidden=false;
+    const trained=voiceCfg?.tiny_voices||[];
+    voiceSel.replaceChildren(new Option('Female · F2','F2'),new Option('Male · M2','M2'),
+      ...trained.map(v=>new Option(`${v.name} · ${v.id}${v.preview?' (in training)':''}`,v.id)));
+    const keep=lsGet('voice-voice','F2');
+    voiceSel.value=[...voiceSel.options].some(o=>o.value===keep)?keep:'F2';
+  }else if(isQwen&&mode==='custom'){
+    voiceBox.hidden=false;
+    voiceSel.replaceChildren(...Object.entries(m?.speakers||{}).map(([k,label])=>new Option(label,k)));
+    const keep=lsGet('voice-voice','');
+    if(![...voiceSel.options].some(o=>o.value===keep))voiceSel.value=voiceSel.options[0]?.value||'';
+  }else voiceBox.hidden=true;
+  lsSet('voice-engine',id);
+}
+$('voice-engine').onchange=applyVoiceEngine;
+$('voice-mode').onchange=()=>{lsSet('voice-mode',$('voice-mode').value);applyVoiceEngine()};
+$('voice-voice').onchange=()=>lsSet('voice-voice',$('voice-voice').value);
+
+// Generate: validate, arbitrate the GPU when the engine needs it, then start the take.
+$('voice-go').onclick=()=>voiceGenerate();
+async function voiceGenerate(){
+  const id=$('voice-engine').value,m=vEngine(id);
+  const text=$('voice-script').value.trim();
+  if(!m)return vProgress('Choose an engine.');
+  if(!text)return vProgress('Write the script first.');
+  const body={model:id,text,seed:$('voice-seed').value.trim()||null};
+  if(id==='tiny-voca'){if($('voice-voice').value)body.voice=$('voice-voice').value}
+  else if(id==='qwen3-tts'){
+    body.mode=$('voice-mode').value||'design';
+    const instruct=$('voice-instruct').value.trim();
+    if(instruct)body.instruct=instruct;
+    if(body.mode==='design'&&!instruct)return vProgress('Design mode needs a voice description.');
+    if(body.mode==='custom'&&$('voice-voice').value)body.voice=$('voice-voice').value;
+  }else if(id==='robin'){
+    const instruct=$('voice-instruct').value.trim();
+    if(instruct)body.instruct=instruct;
+    const guidance=$('voice-cfg').value.trim();   // empty: send nothing, Mondovoca's default applies
+    if(guidance)body.cfg=Number(guidance);
+  }
+  // A CUDA take beside the loaded avatar models can run out of memory on a 20 GB card. `loaded` only
+  // refreshes when a job finishes, so an avatar job that is queued or running (active) is the busy signal;
+  // unloading then would just let the worker reload the models beside the take. Loaded models are
+  // freed without asking; the next generation loads them again.
+  if(id!=='tiny-voca'){
+    if(active.length){
+      vProgress('An avatar generation is queued or running. Wait for it, or stop it, then start the take again.');
+      return;
+    }
+    try{await freeAvatarModels(vProgress)}catch(e){return vProgress(e.message)}
+  }
+  voiceRun(body);
+}
+async function voiceRun(body){
+  $('voice-go').disabled=true;
+  vState('take running');vProgress('Starting the take…');
+  try{
+    const job=await api('/api/voice/takes',body);
+    if(body.model!=='tiny-voca')agentRefresh();   // a CUDA take frees the writer the studio started
+    pollVoiceTake(job.id);
+  }catch(e){vProgress(e.message);vState('');$('voice-go').disabled=false}
+}
+function pollVoiceTake(id){
+  clearTimeout(voicePollTimer);
+  const tick=async()=>{
+    try{
+      const j=await api('/api/voice/take/'+id);
+      if(j.state==='done'){vProgress('');vState('take done — press Use');$('voice-go').disabled=false;voiceLoadTakes();return}
+      if(j.state==='error'||j.state==='cancelled'){
+        vProgress(j.state==='cancelled'?'Stopped.':(j.error||'The take failed.'));
+        vState('');$('voice-go').disabled=false;voiceLoadTakes();return;
+      }
+      voicePollTimer=setTimeout(tick,1000);
+    }catch(e){
+      // A transport hiccup must not erase a status a health refresh set (e.g. "offline"); show it and stop.
+      $('voice-go').disabled=false;
+      vProgress((e&&e.message)||'The take status could not be read.');
+    }
+  };
+  tick();
+}
+
+async function voiceLoadTakes(){
+  if(!voiceOnline)return;
+  let takes=[];
+  try{takes=(await api('/api/voice/takes')).takes||[]}catch{return}
+  const box=$('voice-takes');box.replaceChildren();
+  for(const t of takes.slice(0,8)){
+    const row=document.createElement('div');row.className='take';
+    const name=document.createElement('span');name.className='name';
+    name.textContent=`${t.model||'take'} · seed ${t.seed??0} · ${t.state}`;
+    row.append(name);
+    if(t.state==='done'){
+      const a=document.createElement('audio');a.controls=true;a.preload='none';a.src=`/api/voice/take/${t.id}/wav`;row.append(a);
+      const use=document.createElement('button');use.type='button';use.className='mini';use.textContent='Use';
+      use.dataset.tooltip='Put this take in the driving audio slot';
+      use.onclick=()=>voiceUse(t,use);
+      row.append(use);
+    }else if(t.state==='error'&&t.error){
+      const err=document.createElement('span');err.className='name';err.dataset.tooltip=t.error;err.textContent=t.error;row.append(err);
+    }
+    box.append(row);
+  }
+  if(!takes.length){const d=document.createElement('small');d.className='dim';d.textContent='No takes yet.';box.append(d)}
+}
+async function voiceUse(t,btn){
+  btn.disabled=true;
+  try{
+    const meta=await api('/api/voice/ingest',{take_id:t.id});
+    if(meta.kind!=='audio')throw new Error('The take has no audio this studio can read');
+    form.audio=meta;fitDuration();renderSlots();saveForm();updateHint();
+    vState('in the audio slot ✓');
+    $('refbox').classList.remove('closed');$('reftoggle').setAttribute('aria-expanded','true');
+  }catch(e){vProgress(e.message)}
+  finally{btn.disabled=false}
+}
+
+// ---- prompt writer: a local vision LLM through /api/agent/* ----
+// The writer and the avatar models are never in memory together: the panel unloads the avatar
+// models before the writer starts, and every generation stops the writer before the pipeline
+// builds. The panel is additive: the avatar flow works with or without it, and it dims with a
+// note while the writer is offline. agentTurns keeps the last instruction/plan pairs so a second
+// sentence refines the last plan; it survives a reload through localStorage.
+let agentOnline=false,agentOwned=false,agentPollTimer=null,agentLastInstruction='';
+let agentTurns=[];
+const aState=t=>{$('agentstate').textContent=t||''};
+const aProgress=t=>{$('agent-progress').textContent=t||''};
+const aIdleState=()=>agentOwned?'loaded · studio started':'running · not studio started';
+
+async function agentRefresh(){
+  let status={online:false,owned:false};
+  try{status=await api('/api/agent/health')}catch{status={online:false,owned:false}}
+  setAgentStatus(status);
+}
+function setAgentStatus(status){
+  const was=agentOnline;
+  agentOnline=!!status.online;agentOwned=!!status.owned;
+  $('agentbox').classList.toggle('agent-off',!agentOnline);
+  // pointer-events alone leaves the fields in the tab order; inert also removes keyboard access.
+  // The Start button and the unload row live outside .agent-controls, so they stay reachable offline.
+  const controls=$('agentbox').querySelector('.agent-controls');
+  if(controls)controls.inert=!agentOnline;
+  $('agent-free').hidden=!(agentOnline&&agentOwned);
+  if(!agentOnline){aState('offline');$('agentofftext').textContent='The prompt writer is offline. Set its launch in Options or run a compatible writer on the selected port.'}
+  else if(!was)aState(aIdleState());
+}
+
+async function freeAvatarModels(say=aProgress){
+  if(!loaded.length)return;
+  say(`Unloading the avatar models (${loaded.join(', ')})…`);
+  const r=await api('/api/unload',{});loaded=r.loaded;showLoaded();
+}
+async function agentStart(focus=true){
+  if(active.length){aState('');$('agentofftext').textContent='An avatar generation is queued or running. Wait for it, or stop it, then start the writer again.';return}
+  aState('loading…');
+  aProgress('Loading the writer — the model loads in tens of seconds…');
+  try{
+    const r=await api('/api/agent/start',{});
+    if(r.loaded){loaded=r.loaded;showLoaded()}
+    if(r.online){
+      setAgentStatus({online:true,owned:!!r.owned});
+      aProgress(r.note||'');
+      if(focus)$('agent-instruct').focus();
+    }else{aState('offline');$('agentofftext').textContent=r.error||'The writer did not start.';aProgress('')}
+  }catch(e){aState('offline');$('agentofftext').textContent=e.message;aProgress('')}
+}
+$('agentstart').onclick=()=>agentStart();
+
+// The button at the caption box: open the panel, then start the writer when it is stopped.
+$('agent-write').onclick=()=>{
+  $('agentbox').classList.remove('closed');
+  $('agenttoggle').setAttribute('aria-expanded','true');
+  if(agentOnline)$('agent-instruct').focus();
+  else agentStart();
+};
+
+$('agent-go').onclick=()=>agentGenerate();
+async function agentGenerate(){
+  const text=$('agent-instruct').value.trim();
+  if(!text)return aProgress('Write what the character should do first.');
+  if(!form.image)return aProgress('Add a portrait image first.');
+  if(active.length){aProgress('An avatar generation is queued or running. Wait for it, or stop it, then write again.');return}
+  agentLastInstruction=text;
+  agentRun();
+}
+async function agentRun(){
+  $('agent-go').disabled=true;
+  $('agent-result').replaceChildren();
+  aState(aIdleState());
+  aProgress('Writing the caption…');
+  try{
+    const r=await api('/api/agent/write',{instruct:agentLastInstruction,image:form.image.id,
+      duration:+$('dur').value||null,audio_seconds:form.audio?.info?.seconds??null,silent:isSilent(),
+      references:form.changes.map(row=>({start:row.start,images:row.images.map(u=>u?.id||null)})),
+      history:agentTurns});
+    pollAgentJob(r.job);
+  }catch(e){aProgress(e.message);$('agent-go').disabled=false}
+}
+function pollAgentJob(id){
+  clearTimeout(agentPollTimer);
+  const tick=async()=>{
+    try{
+      const j=await api('/api/agent/job/'+id);
+      if(j.state==='done'){aProgress('');aState('plan ready — press Use');renderAgentResult(j);$('agent-go').disabled=false;return}
+      if(j.state==='cancelled'){aProgress('Stopped.');aState(aIdleState());$('agent-go').disabled=false;return}
+      if(j.state==='error'){aProgress(j.error||'The writing failed.');$('agent-go').disabled=false;return}
+      aProgress(j.stage||'Writing…');
+      agentPollTimer=setTimeout(tick,1000);
+    }catch(e){
+      // A transport hiccup must not erase a status a health refresh set; show it and stop.
+      $('agent-go').disabled=false;
+      aProgress((e&&e.message)||'The writing status could not be read.');
+    }
+  };
+  tick();
+}
+function renderAgentResult(j){
+  const box=$('agent-result');box.replaceChildren();
+  const row=document.createElement('div');row.className='row';
+  const discard=document.createElement('button');discard.type='button';discard.className='mini';discard.textContent='Discard';
+  discard.dataset.tooltip='Drop this plan; the caption box keeps what it had';
+  discard.onclick=()=>{box.replaceChildren();aState(aIdleState());aProgress('')};
+  if(j.plan){
+    for(const seg of j.plan.segments){
+      const line=document.createElement('div');line.className='seg';
+      const head=document.createElement('b');head.textContent=`${seg.time_range[0]}–${seg.time_range[1]} s`;
+      const flat=seg.prompt.replace(/\s+/g,' ').trim();
+      const preview=document.createElement('span');preview.textContent=flat.length>160?flat.slice(0,160)+'…':flat;
+      line.append(head,preview);box.append(line);
+    }
+    if(j.plan.notes){const n=document.createElement('small');n.className='dim';n.textContent=j.plan.notes;box.append(n)}
+    const use=document.createElement('button');use.type='button';use.className='mini';use.textContent='Use';
+    use.dataset.tooltip='Put the timeline in the Caption box, move Duration to the plan total and the Reference changes body times';
+    use.onclick=()=>agentUse(j.plan);
+    row.append(use,discard);box.append(row);
+  }else{
+    // The plan failed validation twice; the raw text is still usable as one plain segment.
+    const raw=document.createElement('div');raw.className='raw';raw.textContent=String(j.raw||'').slice(0,600);
+    box.append(raw);
+    const use=document.createElement('button');use.type='button';use.className='mini';use.textContent='Use as one segment';
+    use.dataset.tooltip='Put the raw text in the Caption box as a single-segment caption';
+    use.onclick=()=>agentUseRaw(String(j.raw||'').trim());
+    row.append(use,discard);box.append(row);
+  }
+}
+function agentUse(plan){
+  warn('');
+  // The caption: a JSON timeline of exactly {time_range, prompt} per segment — any other key
+  // would make engine/timeline.py encode the whole dict as the caption.
+  $('prompt').value=JSON.stringify(plan.segments.map(s=>({time_range:s.time_range,prompt:s.prompt})));
+  // Duration: the plan's total. The caption timeline ends there and must cover the whole duration;
+  // past the audio's end the pipeline pads silence.
+  $('dur').value=plan.duration;
+  // Reference changes: move the starts of the rows whose images the plan references; the dropped
+  // images stay where they are. <ImageN> is the Nth dropped image in row order.
+  const slots=[];
+  form.changes.forEach((row,r)=>row.images.forEach(u=>{if(u)slots.push({n:slots.length+1,row:r})}));
+  for(const rc of plan.reference_changes||[])
+    for(const s of slots)if(s.n===rc.image)form.changes[s.row].start=rc.start;
+  promptChanged();renderChanges();saveForm();updateHint();
+  agentRemember(plan);
+  aState('caption in the box ✓');
+}
+function agentUseRaw(text){
+  warn('');
+  $('prompt').value=text;
+  promptChanged();saveForm();updateHint();
+  aState('caption in the box ✓');
+}
+function agentRemember(plan){
+  agentTurns.push({instruction:agentLastInstruction,plan});
+  if(agentTurns.length>4)agentTurns=agentTurns.slice(-4);
+  lsSet('f-agent-turns',JSON.stringify(agentTurns));
+}
+$('agent-free').onclick=async()=>{
+  try{
+    await api('/api/agent/stop',{});
+    aProgress('The writer is freed. Generate reloads the avatar models.');
+    await agentRefresh();
+  }catch(e){aProgress(e.message)}
+};
+
+// ---- the writer's second duty: a voice description written for the subject in the portrait ----
+// The writer sees the portrait and writes the description in the shape the chosen engine wants. The
+// last few descriptions go with each request, marked as this portrait or another one, so a new
+// subject never gets the previous subject's voice (the server sends a near-copy back for a retry).
+let voiceDescribePoll=null,voiceRecent=[];
+try{voiceRecent=JSON.parse(lsGet('f-voice-recent','[]'));if(!Array.isArray(voiceRecent))voiceRecent=[]}catch{voiceRecent=[]}
+const vdMsg=(t,tip)=>{const e=$('voice-describe-msg');e.textContent=t||'';if(tip)e.dataset.tooltip=tip;else delete e.dataset.tooltip};
+$('voice-describe').onclick=()=>voiceDescribe();
+async function voiceDescribe(){
+  const id=$('voice-engine').value,m=vEngine(id);
+  if(!form.image)return vdMsg('Add a portrait image first.');
+  if(id!=='qwen3-tts'&&id!=='robin')return vdMsg('Choose Qwen3-TTS or Robin; Tiny Voca has no description.');
+  const btn=$('voice-describe');btn.disabled=true;
+  try{
+    await agentRefresh();
+    if(!agentOnline){
+      if(active.length)return vdMsg('An avatar generation is queued or running. Wait for it, or stop it, then try again.');
+      vdMsg('Loading the writer — the model loads in tens of seconds…');
+      await agentStart(false);
+      if(!agentOnline)return vdMsg($('agentofftext').textContent||'The writer did not start.');
+    }
+    const image=form.image.id;
+    const body={image,engine:id,mode:$('voice-mode').value,script:$('voice-script').value.trim(),
+      action:$('agent-instruct').value.trim(),recent:voiceRecent};
+    if(id==='qwen3-tts'&&body.mode==='custom')body.speakers=m?.speakers||{};
+    vdMsg('Writing the voice…');
+    const r=await api('/api/agent/voice',body);
+    pollVoiceDescribe(r.job,image);
+  }catch(e){vdMsg(e.message)}
+  finally{if(!voiceDescribePoll)btn.disabled=false}
+}
+function pollVoiceDescribe(id,image){
+  clearTimeout(voiceDescribePoll);
+  const done=()=>{voiceDescribePoll=null;$('voice-describe').disabled=false};
+  const tick=async()=>{
+    try{
+      const j=await api('/api/agent/job/'+id);
+      if(j.state==='running'){vdMsg(j.stage||'Writing the voice…');voiceDescribePoll=setTimeout(tick,1000);return}
+      done();
+      if(j.state==='done'&&j.voice)return voiceDescribed(j.voice,image,j.complaints);
+      vdMsg(j.state==='cancelled'?'Stopped.':(j.error||'The voice description failed.'));
+    }catch(e){done();vdMsg((e&&e.message)||'The writer status could not be read.')}
+  };
+  voiceDescribePoll=setTimeout(tick,0);
+}
+function voiceDescribed(v,image,complaints){
+  $('voice-instruct').value=v.description;lsSet('f-voice-instruct',v.description);
+  if(v.speaker&&[...$('voice-voice').options].some(o=>o.value===v.speaker)){$('voice-voice').value=v.speaker;lsSet('voice-voice',v.speaker)}
+  voiceRecent.push({image,description:v.description});
+  voiceRecent=voiceRecent.slice(-8);lsSet('f-voice-recent',JSON.stringify(voiceRecent));
+  const seen=v.observations?`From what it saw: ${v.observations}`:'';
+  const off=complaints?.length?`Still off after a retry: ${complaints.join('; ')}`:'';
+  vdMsg(complaints?.length?'Voice written — check it ⚠':'Voice written ✓',[seen,off].filter(Boolean).join('\n')||null);
+}
+
+renderSlots();renderChanges();promptChanged();
+voiceRefresh();
+agentRefresh();
+poll();
+</script>
+</body>
+</html>
